@@ -11,9 +11,11 @@ Source for https://digitalvector.com.au, served by GitHub Pages from the `main` 
   - `three.min.js`, `GLTFLoader.js`, `meshopt_decoder.js`: three.js r128 and its loader, kept here so nothing depends on a CDN.
 - `CNAME` tells GitHub Pages the custom domain. Do not delete it.
 - The "Join the list" form writes to the `newsletter_signups` table in Supabase (insert only).
+- The "Sell your resources on Class Basket" form (in the Hub section, linked from the menu and the first screen) writes to
+  the `cb_seller_waitlist` table in the same Supabase project (insert only). Read the list in the Supabase table editor.
 
 The Blender scene, the Python scripts that build and bake it, and the texture sources are kept outside this repository
 (on the owner's computer, in `Documents\Digital Vector Website\3d`). To change the model, edit those scripts, re-run the
 bake, and replace the files in `assets/`.
 
-Last republished: 22 November 2026.
+Last republished: 2 December 2026.
