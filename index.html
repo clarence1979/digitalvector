@@ -257,7 +257,10 @@ main{pointer-events:none}
         <h3>Be the first to know</h3>
         <p class="note">We are building something for teachers who make classroom resources, and we think you will like it. Join the waitlist and you will hear about it before anyone else.</p>
         <label for="s-email">Your email address<input id="s-email" type="email" autocomplete="email" inputmode="email"></label>
-        <label for="s-store">Name or brand (optional)<input id="s-store" type="text" maxlength="120" autocomplete="organization"></label>
+        <label for="s-store">Store or brand name (optional)<input id="s-store" type="text" maxlength="120" autocomplete="organization"></label>
+        <label for="s-url">Link to your current store (optional)<input id="s-url" type="url" maxlength="300" inputmode="url" placeholder="https://"></label>
+        <label for="s-count">About how many resources do you have? (optional)
+          <select id="s-count"><option value="">Choose one</option><option>Under 25</option><option>25 to 100</option><option>100 to 500</option><option>More than 500</option></select></label>
         <label for="s-makes">What do you make? (optional)<input id="s-makes" type="text" maxlength="500" placeholder="For example: Grade 3 to 5 math centers"></label>
         <input class="hp" id="s-company" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
         <div class="inline"><button class="btn go" id="s-send" type="submit" aria-disabled="true">Join the waitlist</button><span class="msg" id="s-msg" role="status"></span></div>
@@ -441,10 +444,11 @@ var listReady=function(){return /^https:\/\//.test(LIST.url)&&LIST.key.length>20
   function fallback(){
     msg.textContent='The waitlist could not be reached from here, so send this email instead.';
     showDraft($('s-draft'),'Seller waitlist','Please add me to the seller waitlist.\n\nMy address: '+val('s-email')+
-      '\nName or brand: '+(val('s-store')||'(not given)')+'\nWhat I make: '+(val('s-makes')||'(not given)'));
+      '\nStore or brand: '+(val('s-store')||'(not given)')+'\nCurrent store: '+(val('s-url')||'(not given)')+
+      '\nResources: '+($('s-count').value||'(not given)')+'\nWhat I make: '+(val('s-makes')||'(not given)'));
   }
   function done(){ msg.textContent='You are on the waitlist. We will email you when it opens.';
-    ['s-email','s-store','s-makes'].forEach(function(id){$(id).value=''}); refresh(); }
+    ['s-email','s-store','s-url','s-makes'].forEach(function(id){$(id).value=''}); $('s-count').selectedIndex=0; refresh(); }
   form.addEventListener('submit',function(e){
     e.preventDefault();
     if(busy) return;
@@ -453,7 +457,7 @@ var listReady=function(){return /^https:\/\//.test(LIST.url)&&LIST.key.length>20
     if(!listReady()){fallback();return;}
     busy=true; refresh(); msg.textContent='Joining';
     fetch(LIST.url+'/rest/v1/'+TABLE,{method:'POST',headers:{'apikey':LIST.key,'Authorization':'Bearer '+LIST.key,'Content-Type':'application/json','Prefer':'return=minimal'},
-      body:JSON.stringify({email:val('s-email').toLowerCase(),store_name:val('s-store')||null,makes:val('s-makes')||null,source:location.hostname||'digitalvector.com.au'})})
+      body:JSON.stringify({email:val('s-email').toLowerCase(),store_name:val('s-store')||null,store_url:val('s-url')||null,resource_count:$('s-count').value||null,makes:val('s-makes')||null,source:location.hostname||'digitalvector.com.au'})})
       .then(function(r){ busy=false; refresh();
         if(r.status===201||r.status===200||r.status===204){done();}
         else{fallback();} })
