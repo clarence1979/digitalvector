@@ -221,7 +221,7 @@ main{pointer-events:none}
         <button class="btn go" id="enter" type="button">Walk in</button>
         <a class="btn line" href="#contact" data-go="contact">Start a project</a>
       </div>
-      <p class="flag"><strong>Do you make teaching resources?</strong> <span class="flag-more">Class Basket, our own store for classroom resources, opens soon and will be open to other teacher-authors.</span> <a href="#sellers" data-go="sellers">Join the seller waitlist</a></p>
+      <p class="flag"><strong>Do you make teaching resources?</strong> <span class="flag-more">Something amazing is coming for teachers who make classroom resources.</span> <a href="#sellers" data-go="sellers">Join the waitlist</a></p>
     </div>
   </section>
 
@@ -245,7 +245,7 @@ main{pointer-events:none}
         <li><h3>Digital citizenship and AI literacy</h3><p>Online safety, media literacy and how AI works, taught on paper so no tool or account is needed.</p></li>
         <li><h3>Professional learning for teachers</h3><p>Classroom management for new teachers, written from the experience of losing a room and getting it back.</p></li>
       </ul>
-      <p class="note">Hub resources are moving to Class Basket, a new store for teachers. Join the list below to hear when it opens.</p>
+      <p class="note">More is on the way. Join the list below to hear first.</p>
       <form class="form" id="notify" novalidate>
         <h3>Join the list</h3>
         <p class="note">New resources, classroom ideas and Hub news, sent occasionally. Your address is used for this list and nothing else.</p>
@@ -254,23 +254,14 @@ main{pointer-events:none}
         <div class="draft" id="n-draft" hidden></div>
       </form>
       <form class="form" id="sellers" novalidate>
-        <h3>Sell your resources on Class Basket</h3>
-        <p class="note">Class Basket is the store we are building for the Hub's resources, and it will be open to other teacher-authors. Join the waitlist and we will email you when seller accounts open.</p>
-        <ul class="plan">
-          <li>You keep 80% of every sale, less the card processing fee. No membership fee.</li>
-          <li>No exclusivity. Your resources stay yours, and you can sell them anywhere else too.</li>
-          <li>AI-assisted resources are welcome when the listing says so and the resource passes a quality check.</li>
-          <li>Tagging by standard, including CSTA for computer science.</li>
-        </ul>
+        <h3>Be the first to know</h3>
+        <p class="note">We are building something for teachers who make classroom resources, and we think you will like it. Join the waitlist and you will hear about it before anyone else.</p>
         <label for="s-email">Your email address<input id="s-email" type="email" autocomplete="email" inputmode="email"></label>
-        <label for="s-store">Store or brand name (optional)<input id="s-store" type="text" maxlength="120" autocomplete="organization"></label>
-        <label for="s-url">Link to your current store (optional)<input id="s-url" type="url" maxlength="300" inputmode="url" placeholder="https://"></label>
-        <label for="s-count">About how many resources do you have? (optional)
-          <select id="s-count"><option value="">Choose one</option><option>Under 25</option><option>25 to 100</option><option>100 to 500</option><option>More than 500</option></select></label>
+        <label for="s-store">Name or brand (optional)<input id="s-store" type="text" maxlength="120" autocomplete="organization"></label>
         <label for="s-makes">What do you make? (optional)<input id="s-makes" type="text" maxlength="500" placeholder="For example: Grade 3 to 5 math centers"></label>
         <input class="hp" id="s-company" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
         <div class="inline"><button class="btn go" id="s-send" type="submit" aria-disabled="true">Join the waitlist</button><span class="msg" id="s-msg" role="status"></span></div>
-        <p class="note fine">Used only to contact you about selling on Class Basket.</p>
+        <p class="note fine">Used only to contact you about this.</p>
         <div class="draft" id="s-draft" hidden></div>
       </form>
     </div>
@@ -299,7 +290,7 @@ main{pointer-events:none}
         <li><h3>Digital Technologies curriculum</h3><p>Scope and sequence for Years 7 to 12: coding pathways, electives and senior computing courses.</p></li>
         <li><h3>Teaching cybersecurity safely</h3><p>Isolated lab networks and course design that let students learn ethical hacking without touching the school network.</p></li>
         <li><h3>Hardware labs and makerspaces</h3><p>PC building, Raspberry Pi, drones and 3D printing: what to buy, how to run it and how to keep it safe.</p></li>
-        <li><h3>Conference sessions and staff workshops</h3><p>Our founder has presented at state and national education conferences.</p></li>
+        <li><h3>Conference sessions and staff workshops</h3><p>Clarence has presented at state and national education conferences.</p></li>
       </ul>
       <div class="cta"><a class="btn line" href="#contact" data-go="contact" data-topic="Consultancy">Book a conversation</a></div>
     </div>
@@ -322,7 +313,7 @@ main{pointer-events:none}
   <section class="sec" id="about">
     <div class="col">
       <h2>Who is behind it</h2>
-      <p class="lead">Digital Vector was founded by a teacher and engineer who has taught for 23 years, from university lecture halls to school computer labs, and still teaches Digital Technologies.</p>
+      <p class="lead">Clarence founded Digital Vector. He has taught for 23 years, from university lecture halls to school computer labs, and he still teaches Digital Technologies in Melbourne.</p>
       <p class="note">He trained as an engineer before he trained as a teacher: a Master of Engineering in telecommunications, a Bachelor of Science with Honours in electrical and electronic engineering, and a Master of Education in technical and vocational education. He is a Google Certified Innovator, Trainer and Educator, and in 2025 he was a finalist for innovation in teaching in a national teacher awards program.</p>
       <ul class="rows">
         <li><h3>More than 3,000 people taught</h3><p>School and university students, and engineers, managers and technicians at companies including Intel and Motorola.</p></li>
@@ -440,7 +431,7 @@ var listReady=function(){return /^https:\/\//.test(LIST.url)&&LIST.key.length>20
       .catch(function(){busy=false;refresh();fallback();});
   });
 })();
-/* Seller waitlist for Class Basket: saved to Supabase (insert only); if the service cannot be reached it falls back to an email draft */
+/* Seller waitlist: saved to Supabase (insert only); if the service cannot be reached it falls back to an email draft */
 (function(){
   var form=$('sellers'); if(!form) return;
   var btn=$('s-send'),msg=$('s-msg'),inp=$('s-email'),busy=false,TABLE='cb_seller_waitlist';
@@ -449,12 +440,11 @@ var listReady=function(){return /^https:\/\//.test(LIST.url)&&LIST.key.length>20
   form.addEventListener('input',refresh); form.addEventListener('change',refresh); refresh();
   function fallback(){
     msg.textContent='The waitlist could not be reached from here, so send this email instead.';
-    showDraft($('s-draft'),'Class Basket seller waitlist','Please add me to the Class Basket seller waitlist.\n\nMy address: '+val('s-email')+
-      '\nStore or brand: '+(val('s-store')||'(not given)')+'\nCurrent store: '+(val('s-url')||'(not given)')+
-      '\nResources: '+($('s-count').value||'(not given)')+'\nWhat I make: '+(val('s-makes')||'(not given)'));
+    showDraft($('s-draft'),'Seller waitlist','Please add me to the seller waitlist.\n\nMy address: '+val('s-email')+
+      '\nName or brand: '+(val('s-store')||'(not given)')+'\nWhat I make: '+(val('s-makes')||'(not given)'));
   }
-  function done(){ msg.textContent='You are on the seller waitlist. We will email you when seller accounts open.';
-    ['s-email','s-store','s-url','s-makes'].forEach(function(id){$(id).value=''}); $('s-count').selectedIndex=0; refresh(); }
+  function done(){ msg.textContent='You are on the waitlist. We will email you when it opens.';
+    ['s-email','s-store','s-makes'].forEach(function(id){$(id).value=''}); refresh(); }
   form.addEventListener('submit',function(e){
     e.preventDefault();
     if(busy) return;
@@ -463,7 +453,7 @@ var listReady=function(){return /^https:\/\//.test(LIST.url)&&LIST.key.length>20
     if(!listReady()){fallback();return;}
     busy=true; refresh(); msg.textContent='Joining';
     fetch(LIST.url+'/rest/v1/'+TABLE,{method:'POST',headers:{'apikey':LIST.key,'Authorization':'Bearer '+LIST.key,'Content-Type':'application/json','Prefer':'return=minimal'},
-      body:JSON.stringify({email:val('s-email').toLowerCase(),store_name:val('s-store')||null,store_url:val('s-url')||null,resource_count:$('s-count').value||null,makes:val('s-makes')||null,source:location.hostname||'digitalvector.com.au'})})
+      body:JSON.stringify({email:val('s-email').toLowerCase(),store_name:val('s-store')||null,makes:val('s-makes')||null,source:location.hostname||'digitalvector.com.au'})})
       .then(function(r){ busy=false; refresh();
         if(r.status===201||r.status===200||r.status===204){done();}
         else{fallback();} })
