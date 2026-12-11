@@ -10,9 +10,12 @@ Source for https://digitalvector.com.au, served by GitHub Pages from the `main` 
   - `poster.jpg`, `poster-m.jpg`: still images shown while the model loads, or if a browser has no WebGL.
   - `three.min.js`, `GLTFLoader.js`, `meshopt_decoder.js`: three.js r128 and its loader, kept here so nothing depends on a CDN.
 - `CNAME` tells GitHub Pages the custom domain. Do not delete it.
-- The "Join the list" form writes to the `newsletter_signups` table in Supabase (insert only).
-- The "Sell your resources on Class Basket" form (in the Hub section, linked from the menu and the first screen) writes to
-  the `cb_seller_waitlist` table in the same Supabase project (insert only). Read the list in the Supabase table editor.
+- The three forms (Contact, "Join the list", and the "Sell your resources" seller waitlist in the Hub section) post to
+  `https://forms.teachingtools.dev`, a Cloudflare Worker kept on this repo's `forms-worker` branch (see its README).
+  Each form carries a Cloudflare Turnstile token, which the Worker checks before it emails a message to
+  info@digitalvector.com.au or saves a sign-up to Supabase (`newsletter_signups`, `cb_seller_waitlist`).
+  Turnstile loads only once a visitor starts on a form. If a form cannot send, it offers the visitor an email draft.
+  The Turnstile site key (public) is `TS_SITEKEY` in `index.html`.
 
 The Blender scene, the Python scripts that build and bake it, and the texture sources are kept outside this repository
 (on the owner's computer, in `Documents\Digital Vector Website\3d`). To change the model, edit those scripts, re-run the

@@ -97,6 +97,7 @@ main{position:relative;z-index:1}
 .plan{margin:0;padding:0 0 0 20px;display:flex;flex-direction:column;gap:6px;color:var(--ink)}
 .fine{font-size:.9rem}
 .hp{position:absolute!important;left:-9999px;width:1px;height:1px;opacity:0}
+.ts:empty{display:none}
 
 .cap{position:fixed;right:var(--gutter);bottom:18px;z-index:5;font:400 .8rem var(--mono);color:var(--mute);background:rgba(2,11,37,.6);padding:6px 10px;border-radius:6px;border:1px solid var(--line);pointer-events:none}
 body.no3d .cap{display:none}
@@ -250,6 +251,8 @@ main{pointer-events:none}
         <h3>Join the list</h3>
         <p class="note">New resources, classroom ideas and Hub news, sent occasionally. Your address is used for this list and nothing else.</p>
         <label for="n-email">Your email address<input id="n-email" type="email" autocomplete="email" inputmode="email"></label>
+        <input class="hp" id="n-company" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <div class="ts" id="n-ts"></div>
         <div class="inline"><button class="btn go" id="n-send" type="submit" aria-disabled="true">Join the list</button><span class="msg" id="n-msg" role="status"></span></div>
         <div class="draft" id="n-draft" hidden></div>
       </form>
@@ -263,6 +266,7 @@ main{pointer-events:none}
           <select id="s-count"><option value="">Choose one</option><option>Under 25</option><option>25 to 100</option><option>100 to 500</option><option>More than 500</option></select></label>
         <label for="s-makes">What do you make? (optional)<input id="s-makes" type="text" maxlength="500" placeholder="For example: Grade 3 to 5 math centers"></label>
         <input class="hp" id="s-company" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <div class="ts" id="s-ts"></div>
         <div class="inline"><button class="btn go" id="s-send" type="submit" aria-disabled="true">Join the waitlist</button><span class="msg" id="s-msg" role="status"></span></div>
         <p class="note fine">Used only to contact you about this.</p>
         <div class="draft" id="s-draft" hidden></div>
@@ -337,8 +341,10 @@ main{pointer-events:none}
         <label for="c-name">Your name<input id="c-name" type="text" autocomplete="name"></label>
         <label for="c-email">Your email address<input id="c-email" type="email" autocomplete="email" inputmode="email"></label>
         <label for="c-topic">What is it about<select id="c-topic"><option>The Innovative Teacher Hub</option><option>Custom software</option><option>Consultancy</option><option>Books and courseware</option><option>Selling on the Hub</option><option>Something else</option></select></label>
-        <label for="c-text">Message<textarea id="c-text"></textarea></label>
-        <div class="inline"><button class="btn go" id="c-send" type="submit" aria-disabled="true">Open email draft</button><span class="msg" id="c-msg" role="status"></span></div>
+        <label for="c-text">Message<textarea id="c-text" maxlength="5000"></textarea></label>
+        <input class="hp" id="c-company" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <div class="ts" id="c-ts"></div>
+        <div class="inline"><button class="btn go" id="c-send" type="submit" aria-disabled="true">Send message</button><span class="msg" id="c-msg" role="status"></span></div>
         <div class="draft" id="c-draft" hidden></div>
       </form>
     </div>
@@ -381,7 +387,7 @@ $('menu').addEventListener('click',function(){
 // open outside links in a new tab when the page is not inside a viewer frame
 try{ if(window.top===window.self){ [].forEach.call(document.querySelectorAll('a[href^="http"]'),function(a){a.target='_blank';a.rel='noopener';}); } }catch(err){}
 
-/* ---------- email drafts (nothing is sent by this page) ---------- */
+/* ---------- email drafts (the fallback when a form cannot send from here) ---------- */
 function validEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())}
 function showDraft(box,subject,body){
   box.hidden=false; box.textContent='';
@@ -400,77 +406,106 @@ function copy(text,msgEl,ok){
   function fail(){msgEl.textContent='Copy did not work here. Select the text and copy it by hand.'}
   try{ navigator.clipboard.writeText(text).then(done,fail); }catch(err){fail()}
 }
-function wire(form,btn,msg,ready,why,build){
-  function refresh(){ btn.setAttribute('aria-disabled',ready()?'false':'true'); if(ready()) msg.textContent=''; }
-  form.addEventListener('input',refresh); form.addEventListener('change',refresh); refresh();
-  form.addEventListener('submit',function(e){
-    e.preventDefault();
-    if(!ready()){ msg.textContent=why(); return; }
-    var d=build(); showDraft(d.box,d.subject,d.body);
+/* ---------- the three forms ----------
+   Each form posts to dv-forms (forms.teachingtools.dev), a Cloudflare Worker that checks a Cloudflare Turnstile
+   token before it emails a message or saves a sign-up. Turnstile loads only once a visitor starts on a form, and it
+   usually passes without the visitor doing anything. If the form cannot send from here, it offers an email draft. */
+var FORMS='https://forms.teachingtools.dev', TS_SITEKEY='__TURNSTILE_SITEKEY__';
+var tsLib={state:'idle',queue:[]};
+function tsLoad(cb){
+  if(tsLib.state==='ready'||tsLib.state==='error'){cb();return;}
+  tsLib.queue.push(cb);
+  if(tsLib.state==='loading') return;
+  tsLib.state='loading';
+  function flush(st){tsLib.state=st; var q=tsLib.queue; tsLib.queue=[]; q.forEach(function(f){f()});}
+  window.__dvTurnstile=function(){flush('ready')};
+  var sc=document.createElement('script');
+  sc.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=__dvTurnstile';
+  sc.async=true; sc.onerror=function(){flush('error')};
+  document.head.appendChild(sc);
+}
+/* One Turnstile check per form. state: idle, loading, ready, error. refresh() redraws the form's button. */
+function guard(form,box,action,msg,refresh){
+  var g={state:'idle',token:'',id:null,ask:false};
+  g.ready=function(){return g.state==='ready'&&!!g.token};
+  g.start=function(){
+    if(g.state!=='idle') return;
+    g.state='loading'; refresh();
+    tsLoad(function(){
+      if(tsLib.state!=='ready'){g.state='error';refresh();return;}
+      try{
+        g.id=window.turnstile.render(box,{sitekey:TS_SITEKEY,action:action,appearance:'interaction-only',size:'flexible',theme:'dark',
+          callback:function(t){g.token=t;g.state='ready';if(g.ask){g.ask=false;msg.textContent='';}refresh();},
+          'expired-callback':function(){g.token='';g.state='loading';refresh();},
+          'timeout-callback':function(){g.token='';g.state='loading';refresh();},
+          'before-interactive-callback':function(){g.ask=true;msg.textContent='One more check from Cloudflare: tick the box above the button.';},
+          'error-callback':function(){g.token='';g.state='error';refresh();return true;}});
+      }catch(err){g.state='error';refresh();}
+    });
+  };
+  g.reset=function(){g.token=''; if(g.id!==null&&window.turnstile){g.state='loading'; try{window.turnstile.reset(g.id);}catch(err){g.state='error';}} refresh();};
+  g.why=function(){return g.ask?'Tick the box above the button first, to show you are a person.':'One moment: the spam check is still running. The button lights up when it is done.'};
+  form.addEventListener('focusin',g.start); form.addEventListener('pointerdown',g.start);
+  return g;
+}
+function post(path,fields,g){
+  var body=new URLSearchParams(fields); body.set('cf-turnstile-response',g.token);
+  return fetch(FORMS+path,{method:'POST',body:body}).then(function(r){
+    return r.json().catch(function(){return {}}).then(function(j){return {ok:r.ok,status:r.status,data:j||{}}});
   });
 }
-/* Join the list: saves to Supabase when LIST is filled in; otherwise (or if the service cannot be reached) falls back to an email draft */
-var LIST={url:'https://yihztkqrfxgvvsovpmfu.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlpaHp0a3FyZnhndnZzb3ZwbWZ1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTU5ODMwMjAsImV4cCI6MjA3MTU1OTAyMH0.QmqeyNIULbMxwC2jniJXgG2-uPfvBp6Z_MiT7MQLN3Y',table:'newsletter_signups'};
-var listReady=function(){return /^https:\/\//.test(LIST.url)&&LIST.key.length>20};
-(function(){
-  var form=$('notify'),btn=$('n-send'),msg=$('n-msg'),inp=$('n-email'),busy=false;
-  function refresh(){btn.setAttribute('aria-disabled',validEmail(inp.value)&&!busy?'false':'true')}
-  form.addEventListener('input',refresh); refresh();
-  function fallback(){
-    msg.textContent='The sign-up service could not be reached from here, so send this email instead.';
-    showDraft($('n-draft'),'Join the Digital Vector list','Please add me to the Digital Vector list.\n\nMy address: '+inp.value.trim());
-  }
-  form.addEventListener('submit',function(e){
+/* Shared submit logic: check the form, wait for Turnstile, send, then get a fresh token (each one works once). */
+function sender(o){
+  var busy=false, g;
+  function refresh(){o.btn.setAttribute('aria-disabled',o.ready()&&!busy&&g.state!=='loading'?'false':'true')}
+  g=guard(o.form,o.box,o.action,o.msg,refresh);
+  o.form.addEventListener('input',refresh); o.form.addEventListener('change',refresh); refresh();
+  o.form.addEventListener('submit',function(e){
     e.preventDefault();
     if(busy) return;
-    if(!validEmail(inp.value)){msg.textContent='Enter your email address first.';return;}
-    if(!listReady()){fallback();return;}
-    busy=true; refresh(); msg.textContent='Joining';
-    fetch(LIST.url+'/rest/v1/'+LIST.table,{method:'POST',headers:{'apikey':LIST.key,'Authorization':'Bearer '+LIST.key,'Content-Type':'application/json','Prefer':'return=minimal'},body:JSON.stringify({email:inp.value.trim().toLowerCase(),source:location.hostname||'digitalvector.com.au'})})
-      .then(function(r){ busy=false; refresh();
-        if(r.status===201||r.status===200||r.status===204){msg.textContent='You are on the list.';inp.value='';refresh();}
-        else if(r.status===409){msg.textContent='That address is already on the list.';}
-        else{fallback();} })
-      .catch(function(){busy=false;refresh();fallback();});
+    if(!o.ready()){o.msg.textContent=o.why();return;}
+    if(o.trap.value){o.done({});return;}                    /* filled only by bots */
+    if(g.state==='error'){o.fallback('The spam check could not load here, so send this email instead.');return;}
+    if(!g.ready()){g.start();o.msg.textContent=g.why();return;}
+    busy=true; refresh(); o.msg.textContent=o.sending;
+    post(o.path,o.fields(),g).then(function(r){
+      if(r.ok) o.done(r.data);
+      else if(r.status===400||r.status===429) o.msg.textContent=r.data.error||'Check the form and try again.';
+      else o.fallback('The form could not send from here, so send this email instead.');
+    },function(){o.fallback('The form could not be reached from here, so send this email instead.');})
+    .then(function(){busy=false; g.reset();});
   });
-})();
-/* Seller waitlist: saved to Supabase (insert only); if the service cannot be reached it falls back to an email draft */
-(function(){
-  var form=$('sellers'); if(!form) return;
-  var btn=$('s-send'),msg=$('s-msg'),inp=$('s-email'),busy=false,TABLE='cb_seller_waitlist';
-  var val=function(id){return $(id).value.trim()};
-  function refresh(){btn.setAttribute('aria-disabled',validEmail(inp.value)&&!busy?'false':'true')}
-  form.addEventListener('input',refresh); form.addEventListener('change',refresh); refresh();
-  function fallback(){
-    msg.textContent='The waitlist could not be reached from here, so send this email instead.';
+}
+var val=function(id){return $(id).value.trim()};
+/* Join the list */
+sender({form:$('notify'),btn:$('n-send'),msg:$('n-msg'),box:$('n-ts'),trap:$('n-company'),action:'list',path:'/list',sending:'Joining',
+  ready:function(){return validEmail($('n-email').value)},
+  why:function(){return 'Enter your email address first.'},
+  fields:function(){return {email:val('n-email').toLowerCase()}},
+  done:function(d){$('n-msg').textContent=d.already?'That address is already on the list.':'You are on the list.'; $('n-email').value=''; $('n-draft').hidden=true;},
+  fallback:function(why){$('n-msg').textContent=why; showDraft($('n-draft'),'Join the Digital Vector list','Please add me to the Digital Vector list.\n\nMy address: '+val('n-email'));}
+});
+/* Seller waitlist */
+sender({form:$('sellers'),btn:$('s-send'),msg:$('s-msg'),box:$('s-ts'),trap:$('s-company'),action:'waitlist',path:'/waitlist',sending:'Joining',
+  ready:function(){return validEmail($('s-email').value)},
+  why:function(){return 'Enter your email address first.'},
+  fields:function(){return {email:val('s-email').toLowerCase(),store_name:val('s-store'),store_url:val('s-url'),resource_count:$('s-count').value,makes:val('s-makes')}},
+  done:function(){$('s-msg').textContent='You are on the waitlist. We will email you when it opens.';
+    ['s-email','s-store','s-url','s-makes'].forEach(function(id){$(id).value=''}); $('s-count').selectedIndex=0; $('s-draft').hidden=true;},
+  fallback:function(why){$('s-msg').textContent=why;
     showDraft($('s-draft'),'Seller waitlist','Please add me to the seller waitlist.\n\nMy address: '+val('s-email')+
       '\nStore or brand: '+(val('s-store')||'(not given)')+'\nCurrent store: '+(val('s-url')||'(not given)')+
-      '\nResources: '+($('s-count').value||'(not given)')+'\nWhat I make: '+(val('s-makes')||'(not given)'));
-  }
-  function done(){ msg.textContent='You are on the waitlist. We will email you when it opens.';
-    ['s-email','s-store','s-url','s-makes'].forEach(function(id){$(id).value=''}); $('s-count').selectedIndex=0; refresh(); }
-  form.addEventListener('submit',function(e){
-    e.preventDefault();
-    if(busy) return;
-    if(!validEmail(inp.value)){msg.textContent='Enter your email address first.';return;}
-    if($('s-company').value){done();return;}            /* filled only by bots */
-    if(!listReady()){fallback();return;}
-    busy=true; refresh(); msg.textContent='Joining';
-    fetch(LIST.url+'/rest/v1/'+TABLE,{method:'POST',headers:{'apikey':LIST.key,'Authorization':'Bearer '+LIST.key,'Content-Type':'application/json','Prefer':'return=minimal'},
-      body:JSON.stringify({email:val('s-email').toLowerCase(),store_name:val('s-store')||null,store_url:val('s-url')||null,resource_count:$('s-count').value||null,makes:val('s-makes')||null,source:location.hostname||'digitalvector.com.au'})})
-      .then(function(r){ busy=false; refresh();
-        if(r.status===201||r.status===200||r.status===204){done();}
-        else{fallback();} })
-      .catch(function(){busy=false;refresh();fallback();});
-  });
-})();
-wire($('cform'),$('c-send'),$('c-msg'),
-  function(){return validEmail($('c-email').value)&&$('c-text').value.trim().length>0},
-  function(){return !validEmail($('c-email').value)?'Enter your email address first, so we can reply.':'Write a short message first.'},
-  function(){
-    return {box:$('c-draft'),subject:$('c-topic').value+' enquiry',
-      body:$('c-text').value.trim()+'\n\nFrom: '+($('c-name').value.trim()||'(no name given)')+'\nReply to: '+$('c-email').value.trim()};
-  });
+      '\nResources: '+($('s-count').value||'(not given)')+'\nWhat I make: '+(val('s-makes')||'(not given)'));}
+});
+/* Contact */
+sender({form:$('cform'),btn:$('c-send'),msg:$('c-msg'),box:$('c-ts'),trap:$('c-company'),action:'contact',path:'/contact',sending:'Sending',
+  ready:function(){return validEmail($('c-email').value)&&val('c-text').length>0},
+  why:function(){return !validEmail($('c-email').value)?'Enter your email address first, so we can reply.':'Write a short message first.'},
+  fields:function(){return {name:val('c-name'),email:val('c-email'),topic:$('c-topic').value,message:val('c-text')}},
+  done:function(){$('c-msg').textContent='Message sent. We will reply by email.'; ['c-name','c-text'].forEach(function(id){$(id).value=''}); $('c-draft').hidden=true;},
+  fallback:function(why){$('c-msg').textContent=why;
+    showDraft($('c-draft'),$('c-topic').value+' enquiry',val('c-text')+'\n\nFrom: '+(val('c-name')||'(no name given)')+'\nReply to: '+val('c-email'));}
+});
 $('copyaddr').addEventListener('click',function(){copy(EMAIL,$('copymsg'),'Address copied')});
 
 var DATA={"glows":[{"p":[-1.98,3.66,8.0],"s":2.6,"k":"post"},{"p":[1.98,3.66,8.0],"s":2.6,"k":"post"},{"p":[-1.98,3.66,18.0],"s":2.6,"k":"post"},{"p":[1.98,3.66,18.0],"s":2.6,"k":"post"},{"p":[-1.98,3.66,28.0],"s":2.6,"k":"post"},{"p":[1.98,3.66,28.0],"s":2.6,"k":"post"},{"p":[-1.25,2.93,0.75],"s":0.9,"k":"canopy"},{"p":[1.25,2.93,0.75],"s":0.9,"k":"canopy"},{"p":[-1.25,2.93,1.9],"s":0.9,"k":"canopy"},{"p":[1.25,2.93,1.9],"s":0.9,"k":"canopy"},{"p":[-4.25,0.06,0.38],"s":0.7,"k":"up"},{"p":[-6.75,0.06,0.38],"s":0.7,"k":"up"},{"p":[-9.25,0.06,0.38],"s":0.7,"k":"up"},{"p":[-11.75,0.06,0.38],"s":0.7,"k":"up"},{"p":[-14.25,0.06,0.38],"s":0.7,"k":"up"},{"p":[-16.75,0.06,0.38],"s":0.7,"k":"up"},{"p":[-19.25,0.06,0.38],"s":0.7,"k":"up"},{"p":[16.75,0.06,0.38],"s":0.7,"k":"up"},{"p":[19.25,0.06,0.38],"s":0.7,"k":"up"},{"p":[-7.6,0.08,5.8],"s":0.8,"k":"up"},{"p":[12.38,1.165,-1.795],"s":0.5,"k":"desk"}]};
