@@ -1,0 +1,157 @@
+// dv-forms: the three forms on digitalvector.com.au (Contact, Join the list, the seller waitlist) send here.
+// Every message must carry a Cloudflare Turnstile token, checked with Cloudflare before anything happens.
+//   POST /contact   emails the message to CONTACT_TO through Cloudflare Email Routing (the MAIL binding)
+//   POST /list      adds the address to the newsletter_signups table in Supabase
+//   POST /waitlist  adds the seller to the cb_seller_waitlist table in Supabase
+// Settings (Workers & Pages > dv-forms > Settings > Variables and Secrets):
+//   TURNSTILE_SECRET     secret  the Turnstile widget's secret key
+//   SUPABASE_SECRET_KEY  secret  the Supabase project's secret (service role) key, so this Worker can add rows
+//   MAIL_FROM            text    the address emails come from; must be on a domain with Email Routing switched on
+// Missing settings, a missing token or a failed check: nothing is sent or saved.
+import { EmailMessage } from "cloudflare:email";
+
+const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const ORIGINS = ["https://digitalvector.com.au", "https://www.digitalvector.com.au"];
+const TS_HOSTS = ["digitalvector.com.au", "www.digitalvector.com.au"];
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const COUNTS = ["Under 25", "25 to 100", "100 to 500", "More than 500"];
+const TOPICS = ["The Innovative Teacher Hub", "Custom software", "Consultancy", "Books and courseware", "Selling on the Hub", "Something else"];
+
+const oneLine = (s) => String(s || "").replace(/[\r\n\t]+/g, " ").trim();
+const b64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/(.{76})/g, "$1\r\n");
+const encWord = (s) => "=?UTF-8?B?" + btoa(String.fromCharCode(...new TextEncoder().encode(s))) + "?=";
+
+function reply(status, body, origin) {
+  const h = { "content-type": "application/json", "cache-control": "no-store", vary: "Origin" };
+  if (origin) h["access-control-allow-origin"] = origin;
+  return new Response(JSON.stringify(body), { status, headers: h });
+}
+
+async function turnstile(token, ip, action, env) {
+  if (!env.TURNSTILE_SECRET) { console.error("TURNSTILE_SECRET is not set"); return "error"; }
+  const body = new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token });
+  if (ip) body.set("remoteip", ip);
+  let r;
+  try {
+    r = await (await fetch(SITEVERIFY, { method: "POST", body, signal: AbortSignal.timeout(8000) })).json();
+  } catch (e) {
+    console.error("Turnstile check could not run:", e?.message || e);
+    return "error";
+  }
+  if (!r.success) { console.log("Turnstile refused:", (r["error-codes"] || []).join(",")); return "fail"; }
+  const hosts = env.TURNSTILE_TEST_HOST ? [...TS_HOSTS, env.TURNSTILE_TEST_HOST] : TS_HOSTS;
+  if (!hosts.includes(r.hostname) || (r.action && r.action !== action)) {
+    console.log("Turnstile token from the wrong place:", r.hostname, r.action);
+    return "fail";
+  }
+  return "ok";
+}
+
+function supa(env, path, init = {}) {
+  const key = env.SUPABASE_SECRET_KEY;
+  const headers = { apikey: key, "content-type": "application/json", ...(init.headers || {}) };
+  if (key.startsWith("eyJ")) headers.authorization = "Bearer " + key;   // older service_role keys are JWTs
+  return fetch(env.SUPABASE_URL + "/rest/v1/" + path, { ...init, headers, signal: AbortSignal.timeout(8000) });
+}
+
+async function contact(f, env) {
+  if (!env.MAIL_FROM) { console.error("MAIL_FROM is not set"); return [503, { error: "The form is not working right now." }]; }
+  const v = { name: oneLine(f.get("name")).slice(0, 120), email: oneLine(f.get("email")), message: String(f.get("message") || "").trim() };
+  const topic = TOPICS.includes(f.get("topic")) ? f.get("topic") : "Something else";
+  if (!EMAIL_RE.test(v.email) || v.email.length > 200) return [400, { error: "Enter your email address first, so we can reply." }];
+  if (!v.message) return [400, { error: "Write a short message first." }];
+  if (v.message.length > 5000) return [400, { error: "That message is too long. Keep it under 5,000 characters." }];
+  const body = [`Topic: ${topic}`, `Name: ${v.name || "(not given)"}`, `Email: ${v.email}`, "", v.message, "",
+    "-- sent from the contact form on digitalvector.com.au"].join("\r\n");
+  const domain = env.MAIL_FROM.split("@")[1];
+  const raw = [
+    `From: ${encWord("Digital Vector website")} <${env.MAIL_FROM}>`,
+    `To: <${env.CONTACT_TO}>`,
+    `Reply-To: <${v.email}>`,
+    `Subject: ${encWord(topic + " enquiry" + (v.name ? ": " + v.name.slice(0, 60) : ""))}`,
+    `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <${crypto.randomUUID()}@${domain}>`,
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=utf-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    b64(body),
+  ].join("\r\n");
+  try {
+    await env.MAIL.send(new EmailMessage(env.MAIL_FROM, env.CONTACT_TO, raw));
+  } catch (e) {
+    console.error("contact email failed:", e?.message || e);
+    return [502, { error: "The message did not send." }];
+  }
+  return [200, { ok: true }];
+}
+
+async function list(f, env) {
+  const email = oneLine(f.get("email")).toLowerCase();
+  if (!EMAIL_RE.test(email) || email.length > 254) return [400, { error: "Enter your email address first." }];
+  try {
+    const found = await supa(env, "newsletter_signups?select=id&limit=1&email=eq." + encodeURIComponent(email));
+    if (found.ok && (await found.json()).length) return [200, { ok: true, already: true }];
+    const r = await supa(env, "newsletter_signups", { method: "POST", headers: { prefer: "return=minimal" },
+      body: JSON.stringify({ email, source: "digitalvector.com.au" }) });
+    if (!r.ok) { console.error("list insert failed:", r.status, await r.text()); return [502, { error: "The sign-up did not save." }]; }
+  } catch (e) {
+    console.error("list insert failed:", e?.message || e);
+    return [502, { error: "The sign-up did not save." }];
+  }
+  return [200, { ok: true }];
+}
+
+async function waitlist(f, env) {
+  const s = (k, max) => oneLine(f.get(k)).slice(0, max) || null;
+  const row = { email: oneLine(f.get("email")).toLowerCase(), store_name: s("store_name", 120), store_url: s("store_url", 300),
+    resource_count: COUNTS.includes(f.get("resource_count")) ? f.get("resource_count") : null, makes: s("makes", 500),
+    source: "digitalvector.com.au" };
+  if (!EMAIL_RE.test(row.email) || row.email.length > 254) return [400, { error: "Enter your email address first." }];
+  try {
+    const r = await supa(env, "cb_seller_waitlist", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify(row) });
+    if (!r.ok) { console.error("waitlist insert failed:", r.status, await r.text()); return [502, { error: "The waitlist did not save." }]; }
+  } catch (e) {
+    console.error("waitlist insert failed:", e?.message || e);
+    return [502, { error: "The waitlist did not save." }];
+  }
+  return [200, { ok: true }];
+}
+
+const ROUTES = { "/contact": contact, "/list": list, "/waitlist": waitlist };
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const origin = ORIGINS.includes(req.headers.get("origin")) ? req.headers.get("origin") : "";
+    const handler = ROUTES[url.pathname];
+    if (!handler) return reply(404, { error: "Not found." }, origin);
+    if (req.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: { "access-control-allow-origin": origin || ORIGINS[0],
+        "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type", "access-control-max-age": "86400", vary: "Origin" } });
+    }
+    if (req.method !== "POST") return reply(405, { error: "Method not allowed." }, origin);
+    if (!origin && !env.TURNSTILE_TEST_HOST) return reply(403, { error: "Not allowed." }, "");
+
+    const ip = req.headers.get("cf-connecting-ip") || "";
+    if (env.RL_FORMS && ip) {
+      const { success } = await env.RL_FORMS.limit({ key: ip });
+      if (!success) return reply(429, { error: "Too many messages. Please wait a minute." }, origin);
+    }
+    let f;
+    try { f = await req.formData(); } catch { return reply(400, { error: "Bad form." }, origin); }
+    if (String(f.get("company") || "")) return reply(200, { ok: true }, origin);        // the hidden trap box: a bot filled it in
+
+    const token = String(f.get("cf-turnstile-response") || "");
+    if (!token || token.length > 2048) return reply(400, { error: "The spam check has not finished yet. Wait a moment, then send again." }, origin);
+    const check = await turnstile(token, ip, url.pathname.slice(1), env);
+    if (check === "error") return reply(503, { error: "The spam check is not working right now." }, origin);
+    if (check !== "ok") return reply(403, { error: "The spam check did not pass. Reload the page and try again." }, origin);
+    if (url.pathname !== "/contact" && !env.SUPABASE_SECRET_KEY) {
+      console.error("SUPABASE_SECRET_KEY is not set");
+      return reply(503, { error: "The sign-up is not working right now." }, origin);
+    }
+    const [status, body] = await handler(f, env);
+    return reply(status, body, origin);
+  },
+};
