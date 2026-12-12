@@ -5,9 +5,12 @@
 //   POST /waitlist  adds the seller to the cb_seller_waitlist table in Supabase
 // Settings (Workers & Pages > dv-forms > Settings > Variables and Secrets):
 //   TURNSTILE_SECRET     secret  the Turnstile widget's secret key
-//   SUPABASE_SECRET_KEY  secret  the Supabase project's secret (service role) key, so this Worker can add rows
 //   MAIL_FROM            text    the address emails come from; must be on a domain with Email Routing switched on
 // Missing settings, a missing token or a failed check: nothing is sent or saved.
+// Database: this Worker reaches Supabase with the public key plus its own key in an "x-dv-key" header. That key is
+// worked out from TURNSTILE_SECRET, so there is nothing extra to store. Supabase keeps only a one-way hash of it
+// (dv_private.server_keys) and lets that key add rows to the two sign-up tables and nothing else.
+// GET /fingerprint shows the hash to register. If TURNSTILE_SECRET changes, register the new one.
 import { EmailMessage } from "cloudflare:email";
 
 const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -47,10 +50,18 @@ async function turnstile(token, ip, action, env) {
   return "ok";
 }
 
-function supa(env, path, init = {}) {
-  const key = env.SUPABASE_SECRET_KEY;
-  const headers = { apikey: key, "content-type": "application/json", ...(init.headers || {}) };
-  if (key.startsWith("eyJ")) headers.authorization = "Bearer " + key;   // older service_role keys are JWTs
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+async function dbKey(env) {
+  if (!env.TURNSTILE_SECRET) return "";
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.TURNSTILE_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return "dvk_" + b64url(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode("dv-forms:database-key:v1")));
+}
+const fingerprint = async (env) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(await dbKey(env))));
+
+async function supa(env, path, init = {}) {
+  const headers = { apikey: env.SUPABASE_ANON_KEY, authorization: "Bearer " + env.SUPABASE_ANON_KEY, "x-dv-key": await dbKey(env),
+    "content-type": "application/json", ...(init.headers || {}) };
   return fetch(env.SUPABASE_URL + "/rest/v1/" + path, { ...init, headers, signal: AbortSignal.timeout(8000) });
 }
 
@@ -124,6 +135,8 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const origin = ORIGINS.includes(req.headers.get("origin")) ? req.headers.get("origin") : "";
+    if (url.pathname === "/fingerprint" && req.method === "GET")      // safe to show: the key cannot be worked back from it
+      return reply(200, { database_key_fingerprint: env.TURNSTILE_SECRET ? await fingerprint(env) : null }, "");
     const handler = ROUTES[url.pathname];
     if (!handler) return reply(404, { error: "Not found." }, origin);
     if (req.method === "OPTIONS") {
@@ -147,10 +160,6 @@ export default {
     const check = await turnstile(token, ip, url.pathname.slice(1), env);
     if (check === "error") return reply(503, { error: "The spam check is not working right now." }, origin);
     if (check !== "ok") return reply(403, { error: "The spam check did not pass. Reload the page and try again." }, origin);
-    if (url.pathname !== "/contact" && !env.SUPABASE_SECRET_KEY) {
-      console.error("SUPABASE_SECRET_KEY is not set");
-      return reply(503, { error: "The sign-up is not working right now." }, origin);
-    }
     const [status, body] = await handler(f, env);
     return reply(status, body, origin);
   },

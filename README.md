@@ -16,7 +16,12 @@ Settings, under Workers & Pages > dv-forms > Settings > Variables and Secrets:
 | Name | Type | What |
 |---|---|---|
 | `TURNSTILE_SECRET` | Secret | The Turnstile widget's secret key (Cloudflare > Turnstile > the Digital Vector widget) |
-| `SUPABASE_SECRET_KEY` | Secret | Supabase > Project Settings > API Keys: the secret (service role) key |
 | `MAIL_FROM` | Text | The sending address; must be on a domain with Email Routing switched on |
+
+Database access: the Worker sends the public Supabase key plus its own key (worked out from `TURNSTILE_SECRET`) in an
+`x-dv-key` header. Supabase stores only a hash of that key in `dv_private.server_keys`, and its policies let it add rows
+to `newsletter_signups` and `cb_seller_waitlist` (and check the list for repeats) and nothing else. If
+`TURNSTILE_SECRET` ever changes, open `https://forms.teachingtools.dev/fingerprint` and run in the Supabase SQL editor:
+`insert into dv_private.server_keys (key_hash, label) values ('<fingerprint>', 'dv-forms') on conflict do nothing;`
 
 The widget's site key (public) is `TS_SITEKEY` in `index.html` on `main`.

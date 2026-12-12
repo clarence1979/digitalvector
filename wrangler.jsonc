@@ -10,7 +10,9 @@
 
   "vars": {
     "CONTACT_TO": "info@digitalvector.com.au",
-    "SUPABASE_URL": "https://yihztkqrfxgvvsovpmfu.supabase.co"
+    "SUPABASE_URL": "https://yihztkqrfxgvvsovpmfu.supabase.co",
+    // The project's public (anon) key: it is already in the public pages. On its own it can no longer add rows.
+    "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlpaHp0a3FyZnhndnZzb3ZwbWZ1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTU5ODMwMjAsImV4cCI6MjA3MTU1OTAyMH0.QmqeyNIULbMxwC2jniJXgG2-uPfvBp6Z_MiT7MQLN3Y"
   },
   // MAIL_FROM is set in the dashboard (Settings > Variables and Secrets); keep it when deploying.
   "keep_vars": true,
