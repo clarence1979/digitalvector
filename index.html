@@ -353,12 +353,13 @@ main{pointer-events:none}
       <p class="lead">Tell us what you are working on. Messages go to one inbox and get a reply from a person.</p>
       <div class="inline"><span class="addr" id="addr">info@digitalvector.com.au</span><button class="btn line small" id="copyaddr" type="button">Copy address</button><span class="msg" id="copymsg" role="status"></span></div>
       <form class="form" id="cform" novalidate>
-        <label for="c-name">Your name<input id="c-name" type="text" autocomplete="name"></label>
-        <label for="c-email">Your email address<input id="c-email" type="email" autocomplete="email" inputmode="email"></label>
+        <label for="c-name">Your name<input id="c-name" type="text" autocomplete="name" maxlength="120"></label>
+        <label for="c-email">Your email address<input id="c-email" type="email" autocomplete="email" inputmode="email" maxlength="200" required></label>
         <label for="c-topic">What is it about<select id="c-topic"><option>The Innovative Teacher Hub</option><option>Custom software</option><option>Consultancy</option><option>Books and courseware</option><option>Selling on the Hub</option><option>Something else</option></select></label>
-        <label for="c-text">Message<textarea id="c-text"></textarea></label>
-        <div class="inline"><button class="btn go" id="c-send" type="submit" aria-disabled="true">Open email draft</button><span class="msg" id="c-msg" role="status"></span></div>
-        <div class="draft" id="c-draft" hidden></div>
+        <label for="c-text">Message<textarea id="c-text" maxlength="5000" required></textarea></label>
+        <input class="hp" id="c-company" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <div id="c-verification"></div>
+        <div class="inline"><button class="btn go" id="c-send" type="submit" aria-disabled="true">Send message</button><span class="msg" id="c-msg" role="status" aria-live="polite"></span></div>
       </form>
     </div>
   </section>
@@ -483,13 +484,56 @@ var listReady=function(){return /^https:\/\//.test(LIST.url)&&LIST.key.length>20
       .catch(function(){busy=false;refresh();fallback();});
   });
 })();
-wire($('cform'),$('c-send'),$('c-msg'),
-  function(){return validEmail($('c-email').value)&&$('c-text').value.trim().length>0},
-  function(){return !validEmail($('c-email').value)?'Enter your email address first, so we can reply.':'Write a short message first.'},
-  function(){
-    return {box:$('c-draft'),subject:$('c-topic').value+' enquiry',
-      body:$('c-text').value.trim()+'\n\nFrom: '+($('c-name').value.trim()||'(no name given)')+'\nReply to: '+$('c-email').value.trim()};
+/* Contact: the existing dv-forms Worker validates Turnstile before sending email. */
+(function(){
+  var form=$('cform'),btn=$('c-send'),msg=$('c-msg'),widget=null,token='',loading=false,busy=false;
+  var allowed=location.protocol==='https:'&&['digitalvector.com.au','www.digitalvector.com.au'].includes(location.hostname);
+  var val=function(id){return $(id).value.trim()};
+  var ready=function(){return allowed&&!busy&&validEmail(val('c-email'))&&val('c-email').length<=200&&val('c-text').length>0&&val('c-text').length<=5000};
+  function refresh(){btn.setAttribute('aria-disabled',ready()?'false':'true');btn.disabled=busy}
+  function reset(){token='';if(widget!==null&&window.turnstile)window.turnstile.reset(widget)}
+  function setup(){
+    if(!allowed||loading||widget!==null)return;
+    loading=true;
+    function render(){
+      try{
+        widget=window.turnstile.render('#c-verification',{
+          sitekey:'0x4AAAAAAGrjpPYi6vZggToZ', action:'contact', appearance:'interaction-only',
+          size:window.innerWidth<440?'compact':'flexible', 'response-field':false,
+          callback:function(t){token=t;if(msg.textContent==='Checking for spam. Please wait, then send again.')msg.textContent='Security check complete. You can send your message.';},
+          'expired-callback':function(){token='';},
+          'error-callback':function(){token='';msg.textContent='The security check could not complete. Please try again.';}
+        });
+      }catch(e){msg.textContent='Security check unavailable. Reload the page or use the email address above.';}
+      finally{loading=false;}
+    }
+    if(window.turnstile){render();return;}
+    var script=document.createElement('script');
+    script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.onload=render;script.onerror=function(){loading=false;script.remove();msg.textContent='Security check unavailable. Reload the page or use the email address above.';};
+    document.head.appendChild(script);
+  }
+  form.addEventListener('focusin',setup);
+  form.addEventListener('input',refresh);form.addEventListener('change',refresh);refresh();
+  if(location.hash==='#contact')setup();
+  form.addEventListener('submit',async function(e){
+    e.preventDefault();
+    if(!allowed){msg.textContent='Use digitalvector.com.au to send securely.';return;}
+    if(busy)return;
+    if(!validEmail(val('c-email'))||val('c-email').length>200){msg.textContent='Enter a valid email address first.';return;}
+    if(!val('c-text')||val('c-text').length>5000){msg.textContent='Write a message of 1–5,000 characters.';return;}
+    if(!token){setup();msg.textContent='Checking for spam. Please wait, then send again.';return;}
+    busy=true;refresh();btn.textContent='Sending…';msg.textContent='Sending your message…';
+    var data=new URLSearchParams({name:val('c-name'),email:val('c-email'),topic:$('c-topic').value,message:val('c-text'),company:val('c-company'),'cf-turnstile-response':token});
+    try{
+      var r=await fetch('https://forms.teachingtools.dev/contact',{method:'POST',body:data,credentials:'omit'});
+      var result=await r.json();
+      if(!r.ok||!result.ok)throw new Error(result.error||'Your message could not be sent.');
+      form.reset();msg.textContent='Message sent. We will reply by email.';
+    }catch(e){msg.textContent=(e&&e.message?e.message:'Your message could not be sent.')+' Please try again or use the email address above.';}
+    finally{reset();busy=false;btn.textContent='Send message';refresh();}
   });
+})();
 $('copyaddr').addEventListener('click',function(){copy(EMAIL,$('copymsg'),'Address copied')});
 
 var DATA={"glows":[{"p":[-1.98,3.66,8.0],"s":2.6,"k":"post"},{"p":[1.98,3.66,8.0],"s":2.6,"k":"post"},{"p":[-1.98,3.66,18.0],"s":2.6,"k":"post"},{"p":[1.98,3.66,18.0],"s":2.6,"k":"post"},{"p":[-1.98,3.66,28.0],"s":2.6,"k":"post"},{"p":[1.98,3.66,28.0],"s":2.6,"k":"post"},{"p":[-1.25,2.93,0.75],"s":0.9,"k":"canopy"},{"p":[1.25,2.93,0.75],"s":0.9,"k":"canopy"},{"p":[-1.25,2.93,1.9],"s":0.9,"k":"canopy"},{"p":[1.25,2.93,1.9],"s":0.9,"k":"canopy"},{"p":[-4.25,0.06,0.38],"s":0.7,"k":"up"},{"p":[-6.75,0.06,0.38],"s":0.7,"k":"up"},{"p":[-9.25,0.06,0.38],"s":0.7,"k":"up"},{"p":[-11.75,0.06,0.38],"s":0.7,"k":"up"},{"p":[-14.25,0.06,0.38],"s":0.7,"k":"up"},{"p":[-16.75,0.06,0.38],"s":0.7,"k":"up"},{"p":[-19.25,0.06,0.38],"s":0.7,"k":"up"},{"p":[16.75,0.06,0.38],"s":0.7,"k":"up"},{"p":[19.25,0.06,0.38],"s":0.7,"k":"up"},{"p":[-7.6,0.08,5.8],"s":0.8,"k":"up"},{"p":[12.38,1.165,-1.795],"s":0.5,"k":"desk"}]};
