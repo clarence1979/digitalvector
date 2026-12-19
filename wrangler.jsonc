@@ -16,6 +16,7 @@
   },
   // MAIL_FROM is set in the dashboard (Settings > Variables and Secrets); keep it when deploying.
   "keep_vars": true,
+  "secrets": { "required": ["TURNSTILE_SECRET"] },
   "send_email": [{ "name": "MAIL", "destination_address": "info@digitalvector.com.au" }],
 
   // At most 5 form posts a minute from one visitor.

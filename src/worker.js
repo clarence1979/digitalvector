@@ -43,7 +43,7 @@ async function turnstile(token, ip, action, env) {
   }
   if (!r.success) { console.log("Turnstile refused:", (r["error-codes"] || []).join(",")); return "fail"; }
   const hosts = env.TURNSTILE_TEST_HOST ? [...TS_HOSTS, env.TURNSTILE_TEST_HOST] : TS_HOSTS;
-  if (!hosts.includes(r.hostname) || (r.action && r.action !== action)) {
+  if (!hosts.includes(r.hostname) || (action === "contact" ? r.action !== action : r.action && r.action !== action)) {
     console.log("Turnstile token from the wrong place:", r.hostname, r.action);
     return "fail";
   }
@@ -129,6 +129,26 @@ async function waitlist(f, env) {
   return [200, { ok: true }];
 }
 
+// Contact is the only route changed here; keep the existing list and waitlist protocol.
+async function readContact(req) {
+  const max = 65536;
+  if (!req.headers.get("content-type")?.toLowerCase().startsWith("application/x-www-form-urlencoded") ||
+      !req.body || Number(req.headers.get("content-length")) > max) throw new Error("invalid contact body");
+  const reader = req.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "", size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) { await reader.cancel(); throw new Error("oversize"); }
+      text += decoder.decode(value, { stream: true });
+    }
+    return new URLSearchParams(text + decoder.decode());
+  } finally { reader.releaseLock(); }
+}
+
 const ROUTES = { "/contact": contact, "/list": list, "/waitlist": waitlist };
 
 export default {
@@ -152,11 +172,11 @@ export default {
       if (!success) return reply(429, { error: "Too many messages. Please wait a minute." }, origin);
     }
     let f;
-    try { f = await req.formData(); } catch { return reply(400, { error: "Bad form." }, origin); }
-    if (String(f.get("company") || "")) return reply(200, { ok: true }, origin);        // the hidden trap box: a bot filled it in
+    try { f = url.pathname === "/contact" ? await readContact(req) : await req.formData(); } catch { console.info("form_rejected", "bad_body"); return reply(400, { error: "Bad form." }, origin); }
+    if (f.getAll("company").some(Boolean)) { console.info("form_rejected", "honeypot"); return reply(200, { ok: true }, origin); }        // the hidden trap box: a bot filled it in
 
     const token = String(f.get("cf-turnstile-response") || "");
-    if (!token || token.length > 2048) return reply(400, { error: "The spam check has not finished yet. Wait a moment, then send again." }, origin);
+    if (!token || token.length > 2048 || (url.pathname === "/contact" && f.getAll("cf-turnstile-response").length !== 1)) return reply(400, { error: "The spam check has not finished yet. Wait a moment, then send again." }, origin);
     const check = await turnstile(token, ip, url.pathname.slice(1), env);
     if (check === "error") return reply(503, { error: "The spam check is not working right now." }, origin);
     if (check !== "ok") return reply(403, { error: "The spam check did not pass. Reload the page and try again." }, origin);
